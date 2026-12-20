@@ -1,0 +1,14 @@
+credential:
+  dashscope_apikey:
+    apikey: YOUR_DASHSCOPE_API_KEY  # 从阿里云百炼控制台获取，切勿提交真实 Key
+function:
+  rerank:
+    model:
+      providers:
+        ali:
+          credential: dashscope_apikey
+          # url: https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank
+  textEmbedding:
+    providers:
+      dashscope:
+        credential: dashscope_apikey

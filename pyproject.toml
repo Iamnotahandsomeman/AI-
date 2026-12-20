@@ -1,0 +1,20 @@
+[project]
+name = "agenttest"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "HuXIyong", email = "1685725985@qq.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "alibabacloud-oss-v2>=1.4.2",
+    "fastapi>=0.168.3",
+]
+
+[project.scripts]
+agenttest = "agenttest:main"
+
+[build-system]
+requires = ["uv_build>=0.13.16,<0.14.0"]
+build-backend = "uv_build"
