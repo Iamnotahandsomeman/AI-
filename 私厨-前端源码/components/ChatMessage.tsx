@@ -6,11 +6,24 @@ import {User, Bot, Loader2, ChefHat} from "lucide-react";
 import {useState} from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import {API_BASE} from "@/lib/api";
 
-/** Markdown 图片渲染：不发送 Referer 以绕开图站防盗链，加载失败时退化为可点击链接 */
+// 站点装饰图/图标类链接（logo、备案图标、占位图等），不渲染为参考图片
+const JUNK_IMAGE_RE = /(?:beian|logo|favicon|blank\.gif|spacer|pixel\.|\/icon|icon\.|qrcode|erweima|avatar|sprite)/i;
+
+/** 远程图片走后端代理，统一适配不同图站的防盗链（有的拒绝空 Referer，有的拒绝外站 Referer） */
+function toProxyUrl(src: string): string {
+    if (!/^https?:\/\//i.test(src)) return src;
+    return `${API_BASE}/api/v1/image/proxy?url=${encodeURIComponent(src)}`;
+}
+
+/** Markdown 图片渲染：经后端代理抓取远程图片，加载失败时退化为可点击链接 */
 function MarkdownImage({src, alt}: { src?: string; alt?: string }) {
     const [failed, setFailed] = useState(false);
     if (!src) return null;
+    if (JUNK_IMAGE_RE.test(src)) {
+        return <span className="text-gray-400 text-sm">暂无参考图片</span>;
+    }
     if (failed) {
         return (
             <a href={src} target="_blank" rel="noopener noreferrer"
@@ -21,7 +34,7 @@ function MarkdownImage({src, alt}: { src?: string; alt?: string }) {
     }
     return (
         <img
-            src={src}
+            src={toProxyUrl(src)}
             alt={alt || "参考图片"}
             loading="lazy"
             referrerPolicy="no-referrer"

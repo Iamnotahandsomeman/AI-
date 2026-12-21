@@ -1,7 +1,7 @@
 /**
  * API 调用封装
  */
-const API_BASE = "http://localhost:8001";
+export const API_BASE = "http://localhost:8001";
 
 /**
  * 获取 OSS 预签名上传 URL

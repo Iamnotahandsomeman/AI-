@@ -5,6 +5,7 @@ from langchain_tavily import TavilySearch
 from langchain.agents import create_agent
 from app.common.logger import logger
 import os
+import re
 from langgraph.checkpoint.sqlite import SqliteSaver
 import sqlite3
 
@@ -13,8 +14,51 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# 站点装饰图/图标类 URL（logo、备案图标、占位图等），不能当作菜谱参考图
+_JUNK_IMAGE_RE = re.compile(
+    r"(?:beian|logo|favicon|blank\.gif|spacer|pixel\.|/icon|icon\.|qrcode|erweima|avatar|sprite)",
+    re.IGNORECASE,
+)
+_URL_RE = re.compile(r"https?://[^\s\"'<>\)\]，。；、]+")
+
+
+def _is_junk_image(url: str) -> bool:
+    return bool(url) and bool(_JUNK_IMAGE_RE.search(url))
+
+
+def _clean_tavily_result(obj):
+    """过滤搜索结果中的站点图标/备案图标/logo 链接，避免模型误把它们当菜谱配图。"""
+    if isinstance(obj, dict):
+        cleaned = {}
+        for key, value in obj.items():
+            if key == "images" and isinstance(value, list):
+                cleaned[key] = [
+                    item
+                    for item in value
+                    if not _is_junk_image(item.get("url", "") if isinstance(item, dict) else str(item))
+                ]
+            else:
+                cleaned[key] = _clean_tavily_result(value)
+        return cleaned
+    if isinstance(obj, list):
+        return [_clean_tavily_result(item) for item in obj]
+    if isinstance(obj, str):
+        return _URL_RE.sub(lambda m: "" if _is_junk_image(m.group(0)) else m.group(0), obj)
+    return obj
+
+
+class CleanTavilySearch(TavilySearch):
+    """在 TavilySearch 基础上清理结果里的图标类图片链接。"""
+
+    def _run(self, *args, **kwargs):
+        return _clean_tavily_result(super()._run(*args, **kwargs))
+
+    async def _arun(self, *args, **kwargs):
+        return _clean_tavily_result(await super()._arun(*args, **kwargs))
+
+
 # web搜索工具，使用tavily作为web搜索工具
-tavily = TavilySearch(
+tavily = CleanTavilySearch(
     max_results=5,
     topic="general",
     include_images=True,             # 让搜索结果带上相关图片 URL，供“参考图片”使用
@@ -24,7 +68,7 @@ tavily = TavilySearch(
 
 # 多模态模型
 model = init_chat_model(
-    model="qwen-mt-uni",  # 模型名称，这里选择qwen3.5-plus，这是一个多模态模型，支持图片、文本、音频、视频
+    model="qwen3-omni-flash",  # 多模态对话模型（注意：qwen-mt-uni 是翻译模型，不支持流式对话和工具调用）
     model_provider="openai",
     base_url=os.getenv("DASHSCOPE_BASE_URL"),
     api_key=os.getenv("DASHSCOPE_API_KEY")
@@ -44,7 +88,8 @@ system_prompt = """
 3.多维度评估与排序：从营养价值和制作难度两个维度对检索到的候选食谱进行量化打分，并根据得分排序，制作简单且营养丰富的排名靠前。
 4.结构化方案输出：把排序后的食谱整理为一份结构清晰的建议报告，要包含食谱信息、得分、推荐理由、食谱的参考图片，帮助用户快速做出决策。
    - 参考图片必须使用 Markdown 图片语法内联输出：`![菜名](图片URL)`，让前端直接渲染成图片，不要只写纯文字链接。
-   - 图片URL 只能取自 web_search 工具返回的 images/results，严禁自己编造、拼接或猜测图片地址；选不到合适图片时写“暂无参考图片”。
+   - 图片URL 只能取自搜索结果的 images 列表或结果内容里的菜品实拍图，严禁自己编造、拼接或猜测图片地址；选不到合适图片时写“暂无参考图片”。
+   - 严禁把网站 logo、备案图标（beian）、blank.gif、favicon、头像、二维码、图标等装饰图片当作菜谱参考图片；每道菜只配 1 张与菜名对应的成品菜图片。
    - 如果 web_search 工具报错或没有返回结果，请直接说明搜索受限、无法提供真实图片，不要编造菜谱图片链接。
 
 请严格按照流程，优先调用 web_search 工具搜索食谱，搜索不到的情况下才能自己发挥。
